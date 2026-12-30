@@ -4,22 +4,80 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>迷画廊</title>
-<meta name="claude:search" content="白い部屋を扉で進む3D迷路。扉をクリックして次の部屋へ移動し、ドラッグで視点回転、ホイールやピンチでズームする。三つの扉のうち正解は一つで、外れると最初の扉に戻る。部屋ごとの法則を足跡から推理する。全15分岐。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kaisei+Decol:wght@400;700&display=swap" rel="stylesheet">
+<meta name="claude:search" content="白い部屋を扉で進む3D迷路。扉をクリックして次の部屋へ移動し、ドラッグで視点回転、ホイールやピンチでズームする。難易度は初級5・中級10・上級15部屋。三つの扉のうち正解は一つで、外れると最初の扉に戻る。部屋ごとの法則を足跡から推理する。クリア後は順路と記録をリプレイで確認できる。">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 html,body{margin:0;height:100%;overflow:hidden;background:#dcdddf}
 canvas{display:block;touch-action:none}
 #veil{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .28s}
-#goal{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:24px;background:#fff;color:#333;font:28px system-ui,sans-serif}
-#goal button{font:16px system-ui,sans-serif;padding:10px 20px;background:#fff;border:1px solid #999;color:#333;cursor:pointer}
+.screen{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;background:#f6f5f2;color:#2e2c29;font-family:"Kaisei Decol",serif;overflow:auto;padding:max(24px,env(safe-area-inset-top,0px)) 16px max(24px,env(safe-area-inset-bottom,0px));box-sizing:border-box}
+.screen[hidden]{display:none}
+.screen button,#bar button{font:16px "Kaisei Decol",serif;color:inherit;background:#fff;border:1px solid #aaa59c;padding:10px 20px;cursor:pointer}
+h1{margin:0;font-weight:700;letter-spacing:.2em;text-indent:.2em;font-size:clamp(44px,12vw,80px)}
+#show{flex:1;width:100%;min-height:160px;position:relative;margin:20px 0}
+#show img{position:absolute;inset:0;margin:auto;max-width:min(100%,900px);max-height:100%;opacity:0;transition:opacity .6s;box-shadow:0 6px 24px #0003}
+#show img.on{opacity:1}
+#levels{display:flex;margin-bottom:16px}
+.screen #levels button{border-radius:0;margin-left:-1px}
+.screen #levels button[aria-pressed=true]{background:#2e2c29;color:#fff;border-color:#2e2c29}
+.screen #start{font-size:20px;letter-spacing:.3em;text-indent:.3em;padding:12px 48px}
+#goal h1{color:#9a7412;font-size:clamp(40px,13vw,104px);letter-spacing:.08em;white-space:nowrap;animation:pop .9s cubic-bezier(.2,1.6,.4,1) both;text-shadow:0 3px 0 #f1dc9a}
+@keyframes pop{from{transform:scale(2.6) rotate(-6deg);opacity:0}}
+.confetti{position:fixed;top:-20px;width:8px;height:14px;pointer-events:none;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(900deg)}}
+#record{width:100%;max-width:560px}
+.stats{display:flex;justify-content:center;gap:32px;margin:20px 0;text-align:center}
+.stats b{display:block;font-size:32px;font-variant-numeric:tabular-nums}
+h2{font-size:18px;border-bottom:1px solid #c9c4ba;padding-bottom:4px;margin:24px 0 10px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0;font-size:14px}
+.chip{color:#fff;padding:2px 8px;white-space:nowrap}
+.chip.ng{opacity:.55;outline:2px solid #2e2c29}
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:28px}
+#bar{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);display:flex;justify-content:center;align-items:center;gap:12px;font:16px "Kaisei Decol",serif;color:#2e2c29}
+#bar[hidden]{display:none}
+#bar span{background:#fffd;border:1px solid #bfc1c5;padding:10px 14px}
+#hud,#pause{font-family:"Kaisei Decol",serif;color:#2e2c29}
+#hud[hidden],#pause[hidden]{display:none}
+#exit,#clock{position:fixed;z-index:1;top:calc(env(safe-area-inset-top,0px) + 12px);box-sizing:border-box;height:36px;line-height:34px;padding:0 12px;font:14px "Kaisei Decol",serif;color:inherit;background:#fffd;border:1px solid #bfc1c5;font-variant-numeric:tabular-nums}
+#exit{left:12px;cursor:pointer}
+#clock{right:12px}
+#notice{margin-top:44px}
+#pause{position:fixed;inset:0;z-index:4;display:grid;place-content:center;justify-items:center;gap:20px;padding:16px;background:#2e2c2988}
+#pause div{background:#f6f5f2;padding:24px;text-align:center;max-width:320px}
+#pause p{margin:0 0 20px;font-size:18px}
+#pause button{font:16px "Kaisei Decol",serif;color:inherit;background:#fff;border:1px solid #aaa59c;padding:10px 18px;margin:4px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){#goal h1{animation:none}.confetti{display:none}}
+#notice{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;display:flex;justify-content:center;gap:8px;pointer-events:none;opacity:0;transition:opacity .3s;font:13px system-ui,sans-serif;color:#444}
+#notice span{padding:4px 12px;background:rgba(255,255,255,.9);border:1px solid #bfc1c5;white-space:nowrap}
+#notice.on{opacity:1}
 </style>
 </head>
 <body>
 <div id="veil"></div>
-<div id="goal">ゴール<button id="again">最初から</button></div>
+<div id="hud" hidden><button id="exit">× EXIT</button><div id="clock">0:00.0</div></div>
+<div id="pause" role="dialog" aria-modal="true" aria-labelledby="ask" hidden><div><p id="ask">ゲームを終了しますか？</p><button id="resume">続ける</button><button id="leave">TOPに戻る</button></div></div>
+<div id="notice" role="status"></div>
+<main id="top" class="screen">
+  <h1>迷画廊</h1>
+  <div id="show"><img alt=""><img alt=""></div>
+  <div id="levels" role="group" aria-label="難易度">
+    <button data-n="5" aria-pressed="false">初級</button>
+    <button data-n="10" aria-pressed="true">中級</button>
+    <button data-n="15" aria-pressed="false">上級</button>
+  </div>
+  <button id="start">START</button>
+</main>
+<section id="goal" class="screen" hidden>
+  <h1>画廊制覇！</h1>
+  <div id="record"></div>
+  <div class="actions"><button id="replay">リプレイを見る</button><button id="home">TOPへ</button></div>
+</section>
+<div id="bar" hidden><span id="caption"></span><button id="speed">2倍速</button><button id="quit">記録に戻る</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const N=15;
+let N=10;
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 document.body.prepend(renderer.domElement);
@@ -81,20 +139,33 @@ function makeDoor(x){
 }
 [-2,0,2].forEach(makeDoor);
 
-// 有名な順(目安)。英語版ウィキペディアの記事の代表画像を使う
-const ART=['Mona Lisa','The Starry Night','The Last Supper (Leonardo)','The Scream','Girl with a Pearl Earring',
-'The Great Wave off Kanagawa','The Birth of Venus','The Night Watch','The Kiss (Klimt)','Liberty Leading the People',
-'Las Meninas','Impression, Sunrise','A Sunday Afternoon on the Island of La Grande Jatte','Fine Wind, Clear Morning','Napoleon Crossing the Alps',
-'The Milkmaid (Vermeer)','Wanderer above the Sea of Fog','Primavera (Botticelli)','Café Terrace at Night','The Gleaners',
-'Arnolfini Portrait','Bal du moulin de la Galette','The Raft of the Medusa','Ophelia (painting)','The Tower of Babel (Bruegel)',
-'Woman with a Parasol – Madame Monet and Her Son','The Fighting Temeraire','The Hunters in the Snow','The Swing (Fragonard)','The Sleeping Gypsy'];
-const loader=new THREE.TextureLoader(),cache=[];
+// 著作権切れの画家の作品(記事名)。Wikipediaでフリー扱いの画像だけを集める
+const TITLES=`Mona Lisa|The Last Supper (Leonardo)|Lady with an Ermine|The Starry Night|The Scream|Girl with a Pearl Earring|The Great Wave off Kanagawa|The Birth of Venus|The Night Watch|The Kiss (Klimt)|Liberty Leading the People|Las Meninas|Impression, Sunrise|A Sunday Afternoon on the Island of La Grande Jatte|Fine Wind, Clear Morning|Napoleon Crossing the Alps|The Milkmaid (Vermeer)|Wanderer above the Sea of Fog|Primavera (Botticelli)|Café Terrace at Night|The Gleaners|Arnolfini Portrait|Bal du moulin de la Galette|The Raft of the Medusa|Ophelia (painting)|The Tower of Babel (Bruegel)|Woman with a Parasol – Madame Monet and Her Son|The Fighting Temeraire|The Hunters in the Snow|The Swing (Fragonard)|The Sleeping Gypsy|The Garden of Earthly Delights|The School of Athens|Sistine Madonna|The Creation of Adam|Venus of Urbino|Assumption of the Virgin (Titian)|Bacchus and Ariadne|The Tempest (Giorgione)|Sleeping Venus (Giorgione)|The Ambassadors (Holbein)|The Anatomy Lesson of Dr. Nicolaes Tulp|The Jewish Bride|The Return of the Prodigal Son (Rembrandt)|Belshazzar's Feast (Rembrandt)|View of Delft|The Art of Painting|The Astronomer (Vermeer)|The Geographer|Woman Reading a Letter at an Open Window|Girl with a Red Hat|The Calling of Saint Matthew (Caravaggio)|Medusa (Caravaggio)|Bacchus (Caravaggio)|Judith Beheading Holofernes (Caravaggio)|Judith Slaying Holofernes (Artemisia Gentileschi, Naples)|The Surrender of Breda|Rokeby Venus|Portrait of Innocent X|The Third of May 1808|The Second of May 1808|Saturn Devouring His Son|La maja desnuda|La maja vestida|The Parasol (Goya)|Charles IV of Spain and His Family|The Death of Marat|Oath of the Horatii|The Coronation of Napoleon|The Death of Socrates|Grande Odalisque|The Turkish Bath|The Source (Ingres)|The Death of Sardanapalus|The Hay Wain|Rain, Steam and Speed – The Great Western Railway|The Slave Ship|The Sea of Ice|Chalk Cliffs on Rügen|The Monk by the Sea|The Nightmare|The Blue Boy|Mr and Mrs Andrews|Pinkie (Lawrence)|The Embarkation for Cythera|Pierrot (Watteau)|The Angelus (Millet)|The Sower (Millet)|A Burial at Ornans|The Painter's Studio|The Stone Breakers|Olympia (Manet)|Le Déjeuner sur l'herbe|A Bar at the Folies-Bergère|The Fifer|The Balcony (Manet)|Luncheon of the Boating Party|Dance at Bougival|Two Sisters (On the Terrace)|The Umbrellas (Renoir)|The Dance Class (Degas)|L'Absinthe|The Ballet Class|Paris Street; Rainy Day|The Floor Scrapers|Water Lilies (Monet series)|Haystacks (Monet series)|Rouen Cathedral (Monet series)|The Magpie (Monet)|Women in the Garden|The Card Players|Mont Sainte-Victoire (Cézanne)|The Bathers (Cézanne)|Sunflowers (Van Gogh series)|The Bedroom|The Potato Eaters|The Night Café|Irises (painting)|Wheatfield with Crows|Almond Blossoms|Portrait of Dr. Gachet|Self-Portrait with Bandaged Ear|The Yellow House|Starry Night Over the Rhône|The Church at Auvers|Where Do We Come From? What Are We? Where Are We Going?|Vision After the Sermon|The Yellow Christ|Bathers at Asnières|The Circus (Seurat)|At the Moulin Rouge|Lady Godiva (John Collier)|The Lady of Shalott (painting)|Hylas and the Nymphs (painting)|Flaming June|Proserpine (Rossetti painting)|Beata Beatrix|The Light of the World (painting)|The Hireling Shepherd|Isabella (Millais)|Christ in the House of His Parents|Bubbles (painting)|The Golden Stairs|King Cophetua and the Beggar Maid (painting)|Nocturne in Black and Gold – The Falling Rocket|Whistler's Mother|Symphony in White, No. 1: The White Girl|Portrait of Madame X|Carnation, Lily, Lily, Rose|The Daughters of Edward Darley Boit|The Gross Clinic|Breezing Up (A Fair Wind)|The Gulf Stream (painting)|Washington Crossing the Delaware (1851 paintings)|The Course of Empire (paintings)|The Oxbow|Heart of the Andes|Watson and the Shark|Lansdowne portrait|The Ninth Wave|Barge Haulers on the Volga|Ivan the Terrible and His Son Ivan|Reply of the Zaporozhian Cossacks|Unknown Woman (painting)|Morning in a Pine Forest|The Rooks Have Come Back|The Apotheosis of War|Bogatyrs (painting)|Isle of the Dead (painting)|Portrait of Adele Bloch-Bauer I|Judith and the Head of Holofernes (Klimt)|The Dance of Life (Munch)|Madonna (Munch)|The Snake Charmer|The Dream (Rousseau)|Pollice Verso (Gérôme)|The Birth of Venus (Bouguereau)|The Birth of Venus (Cabanel)|The Roses of Heliogabalus|Fallen Angel (Cabanel)|Portrait of a Young Girl (Christus)|Ghent Altarpiece|The Descent from the Cross (van der Weyden)|Netherlandish Proverbs|The Peasant Wedding|The Triumph of Death|Children's Games (Bruegel)|Landscape with the Fall of Icarus|The Haywain Triptych|Isenheim Altarpiece|Young Hare|Self-Portrait (Dürer, Munich)|The Battle of Alexander at Issus|La Fornarina|Portrait of Baldassare Castiglione|The Transfiguration (Raphael)|Madonna of the Goldfinch|La belle jardinière|The Virgin of the Rocks|The Virgin and Child with Saint Anne (Leonardo)|Ginevra de' Benci|Annunciation (Leonardo)|The Baptism of Christ (Verrocchio and Leonardo)|The Flagellation of Christ (Piero della Francesca)|The Battle of San Romano|Lamentation of Christ (Mantegna)|Venus and Mars (Botticelli)|Pallas and the Centaur|Sacred and Profane Love|The Wedding at Cana|The Feast in the House of Levi|The Burial of the Count of Orgaz|View of Toledo|The Laughing Cavalier|The Fortune Teller (Caravaggio)|The Cardsharps|Et in Arcadia ego|The Hay Harvest|The Windmill at Wijk bij Duurstede|The Avenue at Middelharnis|The Goldfinch (painting)|The Threatened Swan|The Feast of Saint Nicholas|The Little Street|The Lacemaker (Vermeer)|Girl Reading a Letter|The Love Letter (Vermeer)|Gilles (Watteau)|The Bolt (Fragonard)|The Blue Rigi, Sunrise|The Fairy Feller's Master-Stroke|The Last of England (painting)|April Love (painting)|Mariana (Millais)|The Boyhood of Raleigh|A Friend in Need (painting)|The Horse Fair|The Angel of Death (painting)|The Cradle (Morisot)|Summer's Day|The Child's Bath|The Boating Party|The Boulevard Montmartre at Night|Flood at Port-Marly|Composition with Red Blue and Yellow|Senecio (Klee)|Black Square (painting)|Composition VIII|Reclining Nude (Modigliani)`.split('|');
+const pool=[];
+const batches=[];
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+{
+  const all=shuffle(TITLES.slice());
+  for(let i=0;i<all.length;i+=50){
+    batches.push(fetch('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages&piprop=thumbnail&pilicense=free&pithumbsize=960&pilimit=50&titles='+encodeURIComponent(all.slice(i,i+50).join('|')))
+      .then(r=>r.json())
+      .then(j=>Object.values(j.query.pages).forEach(p=>{
+        const u=p.thumbnail&&p.thumbnail.source;
+        if(u&&!pool.includes(u))pool.push(u);
+      }))
+      .catch(()=>{}));
+  }
+}
+const loader=new THREE.TextureLoader(),cache={};
 loader.setCrossOrigin('anonymous');
-function load(i){
-  return cache[i]||(cache[i]=fetch('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=960&titles='+encodeURIComponent(ART[i]))
-    .then(r=>r.json())
-    .then(j=>new Promise((ok,ng)=>loader.load(Object.values(j.query.pages)[0].thumbnail.source,ok,undefined,ng)))
-    .catch(e=>{cache[i]=null;throw e}));
+function load(u){
+  return cache[u]||(cache[u]=new Promise((ok,ng)=>loader.load(u,ok,undefined,ng)).catch(e=>{delete cache[u];throw e}));
+}
+// ゲームごとに名画を選び直す。最後の部屋は名画なし
+let gallery=[],spare=[];
+function pickGallery(){
+  const all=shuffle(pool.slice());
+  gallery=all.slice(0,N-1);spare=all.slice(N-1);
 }
 // 左右の壁の額
 const frames=[-1,1].map(s=>{
@@ -106,20 +177,39 @@ const frames=[-1,1].map(s=>{
 });
 function hang(n){
   frames.forEach(f=>f.g.visible=false);
-  if(n<1)return;
-  if(n<N)load(n).catch(()=>{});
-  load(n-1).then(t=>{
-    if(level!==n)return;
+  if(n<1||n>=N||!gallery[n-1])return;
+  if(gallery[n])load(gallery[n]).catch(()=>{});
+  const url=gallery[n-1],list=gallery;
+  load(url).then(t=>{
+    if(level!==n||gallery[n-1]!==url)return;
     const r=t.image.width/t.image.height,w=Math.min(3.4,2.2*r),h=w/r;
     frames.forEach(f=>{
       f.pic.material.map=t;f.pic.material.needsUpdate=true;
       f.pic.scale.set(w,h,1);f.rim.scale.set(w+.12,h+.12,1);f.g.visible=true;
     });
-  }).catch(()=>{});
+  }).catch(()=>{   // 読めない画像は別の名画に差し替える
+    if(list!==gallery||list[n-1]!==url||!spare.length)return;
+    list[n-1]=spare.pop();
+    if(level===n)hang(n);
+  });
 }
 
 // level 0 = 最初の部屋(扉1つ)。level 1〜N = 三扉の部屋
-let maze,level,busy=false;
+let maze,level,busy=true;
+let pausedAt=0,held=null,lastFrame=0;
+let log=[],startedAt=0,clearTime=0,replay=null,speed=1;
+// このプレイ中の最高到達点と、直近で誤答した部屋(0 = なし)
+let best=0,lastMiss=0;
+const notice=document.getElementById('notice');
+let noticeTimer;
+function notify(list){
+  clearTimeout(noticeTimer);
+  notice.classList.remove('on');
+  if(!list.length)return;
+  notice.replaceChildren(...list.map(t=>{const e=document.createElement('span');e.textContent=t;return e}));
+  notice.classList.add('on');
+  noticeTimer=setTimeout(()=>notice.classList.remove('on'),3000);
+}
 const RGB=[0xc8453c,0x3a6fc4,0x3f9460];
 function newMaze(){
   // 部屋ごとの法則: 「色の部屋」か「場所の部屋」。クリアするまで変わらない
@@ -150,7 +240,7 @@ function footprints(){
     }
   });
 }
-function show(){
+function show(colors){
   doors.forEach((d,i)=>{
     d.hinge.rotation.y=0;
     d.group.visible=level>0||i===1;
@@ -158,11 +248,11 @@ function show(){
   hang(level);
   number(level);
   footprints();
-  const order=[0,1,2].sort(()=>Math.random()-.5);
+  const order=colors||shuffle([0,1,2]);
   doors.forEach((d,i)=>{
     d.color=order[i];d.leaf.material.color.setHex(level?RGB[d.color]:0xf4f4f6);
     const rule=maze[level-1];
-    d.type=!level||(rule.byColor?d.color:i)===rule.answer?'next':'back';
+    d.type=!level||!rule||(rule.byColor?d.color:i)===rule.answer?'next':'back';
   });
   camera.position.set(0,1.6,2.6);
   yaw=0;pitch=0;camera.fov=baseFov();resize(false);
@@ -221,7 +311,7 @@ cv.addEventListener('pointerup',e=>{
 cv.addEventListener('pointercancel',e=>pts.delete(e.pointerId));
 cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.001))},{passive:false});
 addEventListener('keydown',e=>{
-  if(busy)return;
+  if(busy||pausedAt)return;
   if(e.key==='ArrowLeft')yaw+=.12;
   if(e.key==='ArrowRight')yaw-=.12;
   if(e.key==='+')zoom(.9);
@@ -231,34 +321,177 @@ addEventListener('keydown',e=>{
 });
 
 const veil=document.getElementById('veil'),goal=document.getElementById('goal');
-let anim=null;
+const $=id=>document.getElementById(id);
+let anim=null,pending=0;
+function walk(d){
+  anim={d,t:performance.now(),from:camera.position.clone(),yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch};
+}
+function mark(d){
+  (trail[level]||(trail[level]=[])).push({i:doors.indexOf(d),color:d.color});
+}
 function enter(d){
   busy=true;
-  (trail[level]||(trail[level]=[])).push({i:doors.indexOf(d),color:d.color});
-  anim={d,t:performance.now(),from:camera.position.clone(),yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,done:false};
+  log.push({level,i:doors.indexOf(d),color:d.color,colors:doors.map(x=>x.color),ok:d.type==='next'});
+  mark(d);walk(d);
 }
 function arrive(d){
-  if(d.type==='back')level=0;
-  else level++;
-  if(level>N)goal.style.display='grid';
-  else{show();busy=false}
+  if(pausedAt){held=d;return}   // 確認中は先へ進めない
   veil.style.opacity=0;
+  if(replay){replay.k++;playStep();return}
+  if(d.type==='back'){lastMiss=level;level=0}
+  else level++;
+  if(level>N){finish();return}
+  show();busy=false;
+  const list=[];
+  if(level&&level===best)list.push('最高到達点');   // 戻って再び来たときだけ一致する
+  if(level&&level===lastMiss)list.push('前回 誤答');
+  notify(list);
+  best=Math.max(best,level);
 }
-document.getElementById('again').onclick=()=>{goal.style.display='none';trail=[];newMaze();level=0;show();busy=false};
+
+// ---- ゲーム開始・クリア ----
+async function start(){
+  $('start').disabled=true;
+  await Promise.race([Promise.all(batches),new Promise(r=>setTimeout(r,6000))]);
+  $('start').disabled=false;
+  clearInterval(slideTimer);
+  $('top').hidden=true;goal.hidden=true;
+  document.querySelectorAll('.confetti').forEach(e=>e.remove());
+  trail=[];log=[];best=0;lastMiss=0;replay=null;
+  pickGallery();newMaze();level=0;show();notify([]);
+  startedAt=performance.now();busy=false;
+  $('clock').textContent=time(0);$('hud').hidden=false;
+  document.activeElement.blur();
+}
+const NAME=['赤','青','緑'],HEX=['#c8453c','#3a6fc4','#3f9460'],POS=['左','中央','右'];
+function chip(x,label){
+  const e=document.createElement('span');
+  e.className='chip'+(x.ok?'':' ng');e.style.background=HEX[x.color];
+  e.textContent=label+' '+(x.ok?'○':'×');return e;
+}
+function add(parent,tag,text,cls){
+  const e=document.createElement(tag);
+  if(text!=null)e.textContent=text;
+  if(cls)e.className=cls;
+  parent.append(e);return e;
+}
+const time=ms=>{const t=Math.floor(ms/100);return Math.floor(t/600)+':'+((t%600)/10).toFixed(1).padStart(4,'0')};
+function finish(){
+  clearTime=performance.now()-startedAt;
+  $('hud').hidden=true;
+  notify([]);
+  // 挑戦ごとに区切る(誤答で次の挑戦へ)
+  const tries=[[]];
+  log.forEach((x,n)=>{tries[tries.length-1].push(x);if(!x.ok&&n<log.length-1)tries.push([])});
+  const miss=log.filter(x=>!x.ok).length;
+  const rec=$('record');rec.textContent='';
+  const stats=add(rec,'div',null,'stats');
+  [['クリア時間',time(clearTime)],['やり直し',miss+'回'],['選んだ扉',log.filter(x=>x.level).length+'枚']].forEach(([k,v])=>{
+    const d=add(stats,'div',k);add(d,'b',v);
+  });
+  add(rec,'h2','正解の順路');
+  const last=tries[tries.length-1];
+  last.filter(x=>x.level).forEach(x=>{
+    const row=add(rec,'div',null,'row'),rule=maze[x.level-1];
+    add(row,'span',x.level+'の部屋');
+    row.append(chip(x,POS[x.i]+'・'+NAME[x.color]));
+    add(row,'span',rule.byColor?'色の法則：'+NAME[rule.answer]:'場所の法則：'+POS[rule.answer]);
+  });
+  add(rec,'h2','正誤記録');
+  tries.forEach((t,n)=>{
+    const row=add(rec,'div',null,'row');
+    add(row,'span',(n+1)+'回目');
+    t.filter(x=>x.level).forEach(x=>row.append(chip(x,x.level+' '+POS[x.i])));
+  });
+  goal.hidden=false;goal.scrollTop=0;
+  confetti();
+}
+function confetti(){
+  for(let i=0;i<120;i++){
+    const e=add(document.body,'i',null,'confetti');
+    e.style.cssText=`z-index:3;left:${Math.random()*100}vw;background:${['#c8453c','#3a6fc4','#3f9460','#d9ab2b'][i%4]};animation-duration:${2+Math.random()*2.5}s;animation-delay:${Math.random()*1.2}s`;
+    e.onanimationend=()=>e.remove();
+  }
+}
+
+// ---- 中断(確認中は時計が止まる) ----
+$('exit').onclick=()=>{pausedAt=performance.now();$('pause').hidden=false;$('resume').focus()};
+$('resume').onclick=()=>{
+  startedAt+=performance.now()-pausedAt;pausedAt=0;
+  $('pause').hidden=true;document.activeElement.blur();
+  if(held){const d=held;held=null;arrive(d)}
+};
+$('leave').onclick=()=>{
+  clearTimeout(pending);anim=null;held=null;pausedAt=0;busy=true;
+  veil.style.opacity=0;notify([]);
+  $('pause').hidden=true;$('hud').hidden=true;$('top').hidden=false;startSlides();
+};
+
+// ---- リプレイ ----
+function playStep(){
+  const r=replay;
+  if(!r)return;
+  if(r.k>=log.length){stopReplay();return}
+  const x=log[r.k];
+  level=x.level;show(x.colors);
+  const tryNo=1+log.slice(0,r.k).filter(y=>!y.ok).length;
+  const where=tryNo+'回目・'+(level?level+'の部屋':'入口');
+  $('caption').textContent=where;
+  pending=setTimeout(()=>{
+    if(level)$('caption').textContent=where+(x.ok?' ○':' ×');
+    mark(doors[x.i]);walk(doors[x.i]);
+  },500/speed);
+}
+function stopReplay(){
+  clearTimeout(pending);anim=null;replay=null;veil.style.opacity=0;
+  $('bar').hidden=true;goal.hidden=false;
+}
+$('replay').onclick=()=>{
+  document.querySelectorAll('.confetti').forEach(e=>e.remove());
+  trail=[];replay={k:0};goal.hidden=true;$('bar').hidden=false;playStep();
+};
+$('speed').onclick=()=>{speed=speed===1?2:1;$('speed').textContent=speed===1?'2倍速':'等速'};
+$('quit').onclick=stopReplay;
+$('start').onclick=start;
+$('home').onclick=()=>{goal.hidden=true;$('top').hidden=false;startSlides()};
+document.querySelectorAll('#levels button').forEach(b=>b.onclick=()=>{
+  N=+b.dataset.n;
+  document.querySelectorAll('#levels button').forEach(o=>o.setAttribute('aria-pressed',o===b));
+});
+
+// ---- トップの名画(3秒ごと) ----
+const imgs=document.querySelectorAll('#show img');
+let slideTimer,front=0,lastSlide='';
+function slide(){
+  if(!pool.length)return;
+  let u;
+  do u=pool[Math.random()*pool.length|0];while(u===lastSlide&&pool.length>1);
+  lastSlide=u;
+  const next=imgs[1-front];
+  next.onload=()=>{imgs[front].classList.remove('on');next.classList.add('on');front=1-front};
+  next.src=u;
+}
+function startSlides(){
+  clearInterval(slideTimer);slide();slideTimer=setInterval(slide,3000);
+}
+Promise.race(batches).then(()=>{if(!$('top').hidden)startSlides()});
 
 renderer.setAnimationLoop(now=>{
-  if(anim){
-    const k=Math.min(1,(now-anim.t)/900),s=k*k*(3-2*k);
+  if(pausedAt&&anim)anim.t+=now-lastFrame;
+  lastFrame=now;
+  if(!$('hud').hidden)$('clock').textContent=time((pausedAt||performance.now())-startedAt);
+  if(anim&&!pausedAt){
+    const k=Math.min(1,(now-anim.t)*(replay?speed:1)/900),s=k*k*(3-2*k);
     anim.d.hinge.rotation.y=Math.min(1,k*1.8)*1.7;
     camera.position.lerpVectors(anim.from,new THREE.Vector3(anim.d.group.position.x,1.5,-2.3),s);
     yaw=anim.yaw*(1-s);pitch=anim.pitch*(1-s);
     if(k>.65)veil.style.opacity=1;
-    if(k===1){const d=anim.d;anim=null;setTimeout(()=>arrive(d),80)}
+    if(k===1){const d=anim.d;anim=null;pending=setTimeout(()=>arrive(d),80)}
   }
   camera.rotation.set(pitch,yaw,0);
   renderer.render(scene,camera);
 });
-newMaze();level=0;resize();show();
+newMaze();level=0;resize();show();startSlides();
 </script>
 </body>
 </html>
