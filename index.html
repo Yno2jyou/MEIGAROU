@@ -12,10 +12,19 @@ canvas{display:block;touch-action:none}
 #veil{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .28s}
 #goal{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:24px;background:#fff;color:#333;font:28px system-ui,sans-serif}
 #goal button{font:16px system-ui,sans-serif;padding:10px 20px;background:#fff;border:1px solid #999;color:#333;cursor:pointer}
+#bar{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:none;justify-content:center;align-items:center;gap:10px;font:14px system-ui,sans-serif;color:#333}
+#bar button{font:inherit;padding:8px 14px;background:#fff;border:1px solid #999;color:#333}
+#bar button[aria-pressed=true]{background:#333;color:#fff}
+#bar button:disabled{opacity:.4}
+#glass{position:fixed;left:50%;top:20%;transform:translateX(-50%);display:none;gap:10px;padding:14px;background:#eef1f3;border:4px solid #999}
+#glass i{width:34px;height:62px;background:#fff;border:1px solid #888}
+#glass i.dark{background:#333}
 </style>
 </head>
 <body>
 <div id="veil"></div>
+<div id="bar"><span id="candle"></span><button id="key"></button><button id="mirror"></button></div>
+<div id="glass"><i></i><i></i><i></i></div>
 <div id="goal">ゴール<button id="again">最初から</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -98,7 +107,9 @@ function hang(n){
   load(n-1).then(t=>{
     if(level!==n)return;
     const r=t.image.width/t.image.height,w=Math.min(3.4,2.2*r),h=w/r;
+    const tone=[0xc9cacd,0xb59a5b,0x8c4a42,0x46648c,0x55775a,0x3c3c40][(n-1)/5|0];
     frames.forEach(f=>{
+      f.rim.material.color.set(tone);
       f.pic.material.map=t;f.pic.material.needsUpdate=true;
       f.pic.scale.set(w,h,1);f.rim.scale.set(w+.12,h+.12,1);f.g.visible=true;
     });
@@ -107,36 +118,71 @@ function hang(n){
 
 // level 0 = 最初の部屋(扉1つ)。level 1〜30 = 三扉の部屋
 let maze,level,busy=false;
+// 法則: 戻る扉は連続しない。5部屋の区画には3か所すべてが現れる
+let backs=[],candles,keys,mirrors,locked,tried,seen,keyMode=false;
 function newMaze(){
-  maze=Array.from({length:N},()=>{
-    const back=Math.random()*3|0;
-    return [0,1,2].map(i=>i===back?'back':'next');
-  });
+  backs=[];
+  while(backs.length<N){
+    const b=[];let prev=backs[backs.length-1];
+    while(b.length<5){const v=Math.random()*3|0;if(v!==prev){b.push(v);prev=v}}
+    if(new Set(b).size===3)backs.push(...b);
+  }
+  maze=backs.map(x=>[0,1,2].map(i=>i===x?'back':'next'));
+  candles=5;keys=4;mirrors=2;locked={};tried={};seen={};keyMode=false;
 }
-// 足跡: trail[部屋][扉]=選んだ回数。クリアするまで残る
-let trail=[],last=[];
+// 足跡: 進めた扉は扉まで、戻された扉は途中まで。過去の順路の跡は薄く残る
+let trail=[],past=[];
 const prints=new THREE.Group();scene.add(prints);
 const sole=new THREE.CircleGeometry(1,20);
-const shades=[0x9a9da3,0x7f8288,0x666970,0x3f4248].map(mat);
-function step(x,z,a,m){
-  const g=new THREE.Group();g.position.set(x,.006,z);g.rotation.y=a;prints.add(g);
+const faint=mat(0xc0c2c6),shades=[0x8a8d93,0x666970,0x3f4248].map(mat);
+function step(x,z,a,m,y){
+  const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=a;prints.add(g);
   [[0,-.05,.065,.1],[0,.11,.048,.055]].forEach(([px,pz,w,h])=>{
     const c=new THREE.Mesh(sole,m);c.rotation.x=-Math.PI/2;c.position.set(px,0,pz);c.scale.set(w,h,1);g.add(c);
   });
 }
+function path(i,back,m,y){
+  const dx=(i-1)*2,z0=2.2,dz=-5.3,len=Math.hypot(dx,dz),a=Math.atan2(-dx,-dz),count=Math.floor(len/.42);
+  for(let k=0;k<=(back?count*.55:count);k++){
+    const t=k/count,side=k%2?.11:-.11;
+    step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,m,y);
+  }
+}
 function footprints(){
   prints.clear();
-  (trail[level]||[]).forEach((n,i)=>{
-    if(!n)return;
-    const m=shades[last[level]===i?3:Math.min(n-1,2)];
-    const x1=(i-1)*2,z1=-3.1,z0=2.2,dx=x1,dz=z1-z0,len=Math.hypot(dx,dz);
-    const a=Math.atan2(-dx,-dz),count=Math.floor(len/.42);
-    for(let k=0;k<=count;k++){
-      const t=k/count,side=k%2?.11:-.11;
-      step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,m);
-    }
-  });
+  (past[level]||[]).forEach(v=>path(v>>1,v&1,faint,.004));
+  (trail[level]||[]).forEach((n,i)=>{if(n)path(i,maze[level-1]&&maze[level-1][i]==='back',shades[Math.min(n-1,2)],.008)});
 }
+// 鍵穴の印と施錠のかんぬき
+const marks=doors.map(d=>({
+  hole:box(.09,.09,.01,0x8d9096,.3,1.1,.12,d.group),
+  bar:box(1.5,.12,.06,0x55585e,0,1.25,.18,d.group)
+}));
+const bar=document.getElementById('bar'),kb=document.getElementById('key'),mb=document.getElementById('mirror'),glass=document.getElementById('glass');
+function items(){
+  marks.forEach((m,i)=>{
+    const k=level+':'+i;
+    m.bar.visible=level>0&&!!locked[k];
+    m.hole.visible=level>0&&!!tried[k]&&!locked[k];
+  });
+  bar.style.display=level>0&&level<=N?'flex':'none';
+  document.getElementById('candle').textContent='ロウソク '+candles;
+  kb.textContent='鍵 '+keys;kb.disabled=!keys||!!tried['room'+level];kb.setAttribute('aria-pressed',keyMode);
+  mb.textContent='鏡 '+mirrors;mb.disabled=level>=N||(!mirrors&&!seen[level]);
+}
+function useKey(i){
+  keyMode=false;tried['room'+level]=true;tried[level+':'+i]=true;
+  if(maze[level-1][i]==='back'){locked[level+':'+i]=true;keys--}
+  items();
+}
+kb.onclick=()=>{if(!busy){keyMode=!keyMode;items()}};
+mb.onclick=()=>{
+  if(busy)return;
+  if(!seen[level]){seen[level]=true;mirrors--}
+  [...glass.children].forEach((c,i)=>c.className=i===backs[level]?'dark':'');
+  glass.style.display='flex';items();
+};
+glass.onclick=()=>glass.style.display='none';
 function show(){
   doors.forEach((d,i)=>{
     d.hinge.rotation.y=0;
@@ -146,6 +192,7 @@ function show(){
   });
   hang(level);
   footprints();
+  keyMode=false;glass.style.display='none';items();
   camera.position.set(0,1.6,2.6);
   yaw=0;pitch=0;camera.fov=baseFov();resize(false);
 }
@@ -215,19 +262,27 @@ addEventListener('keydown',e=>{
 const veil=document.getElementById('veil'),goal=document.getElementById('goal');
 let anim=null;
 function enter(d){
-  busy=true;
   const i=doors.indexOf(d);
-  (trail[level]||(trail[level]=[0,0,0]))[i]++;last[level]=i;
+  if(level>0&&locked[level+':'+i])return;
+  if(keyMode){useKey(i);return}
+  busy=true;glass.style.display='none';
+  (trail[level]||(trail[level]=[0,0,0]))[i]++;
   anim={d,t:performance.now(),from:camera.position.clone(),yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,done:false};
 }
 function arrive(d){
-  if(d.type==='back'){level=0;newMaze()}
+  if(d.type==='back'){
+    level=0;
+    if(--candles===0){
+      trail.forEach((t,l)=>t.forEach((n,i)=>{if(n&&l)(past[l]||(past[l]=new Set())).add(i*2+(maze[l-1][i]==='back'?1:0))}));
+      trail=[];newMaze();
+    }
+  }
   else level++;
   if(level>N)goal.style.display='grid';
   else{show();busy=false}
   veil.style.opacity=0;
 }
-document.getElementById('again').onclick=()=>{goal.style.display='none';trail=[];last=[];newMaze();level=0;show();busy=false};
+document.getElementById('again').onclick=()=>{goal.style.display='none';trail=[];past=[];newMaze();level=0;show();busy=false};
 
 renderer.setAnimationLoop(now=>{
   if(anim){
