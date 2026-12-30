@@ -115,7 +115,7 @@ function newMaze(){
 let trail=[];
 const prints=new THREE.Group();scene.add(prints);
 const sole=new THREE.CircleGeometry(1,20);
-const shades=RGB.map(mat);
+const shades=RGB.map(mat),plain=mat(0x8a8d93);
 function step(x,z,a,m,y){
   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=a;prints.add(g);
   [[0,-.05,.065,.1],[0,.11,.048,.055]].forEach(([px,pz,w,h])=>{
@@ -128,7 +128,7 @@ function footprints(){
     const dx=(i-1)*2,z0=2.2,dz=-5.3,len=Math.hypot(dx,dz),a=Math.atan2(-dx,-dz),count=Math.floor(len/.42);
     for(let k=0;k<=count;k++){
       const t=k/count,side=k%2?.11:-.11;
-      step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,shades[color],.004+n*.0002);
+      step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,level?shades[color]:plain,.004+n*.0002);
     }
   });
 }
@@ -141,7 +141,7 @@ function show(){
   hang(level);
   footprints();
   const order=[0,1,2].sort(()=>Math.random()-.5);
-  doors.forEach((d,i)=>{d.color=order[i];d.leaf.material.color.setHex(RGB[d.color])});
+  doors.forEach((d,i)=>{d.color=order[i];d.leaf.material.color.setHex(level?RGB[d.color]:0xf4f4f6)});
   camera.position.set(0,1.6,2.6);
   yaw=0;pitch=0;camera.fov=baseFov();resize(false);
 }
@@ -175,8 +175,8 @@ cv.addEventListener('pointermove',e=>{
   const p=pts.get(e.pointerId);
   if(!p){
     const d=busy?null:pick(e);
-    if(hover&&hover!==d)hover.leaf.material.color.setHex(RGB[hover.color]);
-    hover=d;if(d)d.leaf.material.color.setHex(RGB[d.color]).offsetHSL(0,0,.08);
+    if(hover&&hover!==d)hover.leaf.material.color.setHex(level?RGB[hover.color]:0xf4f4f6);
+    hover=d;if(d)d.leaf.material.color.setHex(level?RGB[d.color]:0xf4f4f6).offsetHSL(0,0,.08);
     cv.style.cursor=d?'pointer':'grab';return;
   }
   const dx=e.clientX-p.x,dy=e.clientY-p.y;
