@@ -12,19 +12,10 @@ canvas{display:block;touch-action:none}
 #veil{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .28s}
 #goal{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:24px;background:#fff;color:#333;font:28px system-ui,sans-serif}
 #goal button{font:16px system-ui,sans-serif;padding:10px 20px;background:#fff;border:1px solid #999;color:#333;cursor:pointer}
-#bar{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:none;justify-content:center;align-items:center;gap:10px;font:14px system-ui,sans-serif;color:#333}
-#bar button{font:inherit;padding:8px 14px;background:#fff;border:1px solid #999;color:#333}
-#bar button[aria-pressed=true]{background:#333;color:#fff}
-#bar button:disabled{opacity:.4}
-#glass{position:fixed;left:50%;top:20%;transform:translateX(-50%);display:none;gap:10px;padding:14px;background:#eef1f3;border:4px solid #999}
-#glass i{width:34px;height:62px;background:#fff;border:1px solid #888}
-#glass i.dark{background:#333}
 </style>
 </head>
 <body>
 <div id="veil"></div>
-<div id="bar"><span id="candle"></span><button id="key"></button><button id="mirror"></button></div>
-<div id="glass"><i></i><i></i><i></i></div>
 <div id="goal">ゴール<button id="again">最初から</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -107,9 +98,7 @@ function hang(n){
   load(n-1).then(t=>{
     if(level!==n)return;
     const r=t.image.width/t.image.height,w=Math.min(3.4,2.2*r),h=w/r;
-    const tone=[0xc9cacd,0xb59a5b,0x8c4a42,0x46648c,0x55775a,0x3c3c40][(n-1)/5|0];
     frames.forEach(f=>{
-      f.rim.material.color.set(tone);
       f.pic.material.map=t;f.pic.material.needsUpdate=true;
       f.pic.scale.set(w,h,1);f.rim.scale.set(w+.12,h+.12,1);f.g.visible=true;
     });
@@ -118,81 +107,41 @@ function hang(n){
 
 // level 0 = 最初の部屋(扉1つ)。level 1〜30 = 三扉の部屋
 let maze,level,busy=false;
-// 法則: 戻る扉は連続しない。5部屋の区画には3か所すべてが現れる
-let backs=[],candles,keys,mirrors,locked,tried,seen,keyMode=false;
+const RGB=[0xc8453c,0x3a6fc4,0x3f9460];
 function newMaze(){
-  backs=[];
-  while(backs.length<N){
-    const b=[];let prev=backs[backs.length-1];
-    while(b.length<5){const v=Math.random()*3|0;if(v!==prev){b.push(v);prev=v}}
-    if(new Set(b).size===3)backs.push(...b);
-  }
-  maze=backs.map(x=>[0,1,2].map(i=>i===x?'back':'next'));
-  candles=5;keys=4;mirrors=2;locked={};tried={};seen={};keyMode=false;
+  maze=Array.from({length:N},()=>{const back=Math.random()*3|0;return [0,1,2].map(i=>i===back?'back':'next')});
 }
-// 足跡: 進めた扉は扉まで、戻された扉は途中まで。過去の順路の跡は薄く残る
-let trail=[],past=[];
+// 足跡: 選んだ扉の色で残る。クリアするまで消えない
+let trail=[];
 const prints=new THREE.Group();scene.add(prints);
 const sole=new THREE.CircleGeometry(1,20);
-const faint=mat(0xc0c2c6),shades=[0x8a8d93,0x666970,0x3f4248].map(mat);
+const shades=RGB.map(mat);
 function step(x,z,a,m,y){
   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=a;prints.add(g);
   [[0,-.05,.065,.1],[0,.11,.048,.055]].forEach(([px,pz,w,h])=>{
     const c=new THREE.Mesh(sole,m);c.rotation.x=-Math.PI/2;c.position.set(px,0,pz);c.scale.set(w,h,1);g.add(c);
   });
 }
-function path(i,back,m,y){
-  const dx=(i-1)*2,z0=2.2,dz=-5.3,len=Math.hypot(dx,dz),a=Math.atan2(-dx,-dz),count=Math.floor(len/.42);
-  for(let k=0;k<=(back?count*.55:count);k++){
-    const t=k/count,side=k%2?.11:-.11;
-    step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,m,y);
-  }
-}
 function footprints(){
   prints.clear();
-  (past[level]||[]).forEach(v=>path(v>>1,v&1,faint,.004));
-  (trail[level]||[]).forEach((n,i)=>{if(n)path(i,maze[level-1]&&maze[level-1][i]==='back',shades[Math.min(n-1,2)],.008)});
-}
-// 鍵穴の印と施錠のかんぬき
-const marks=doors.map(d=>({
-  hole:box(.09,.09,.01,0x8d9096,.3,1.1,.12,d.group),
-  bar:box(1.5,.12,.06,0x55585e,0,1.25,.18,d.group)
-}));
-const bar=document.getElementById('bar'),kb=document.getElementById('key'),mb=document.getElementById('mirror'),glass=document.getElementById('glass');
-function items(){
-  marks.forEach((m,i)=>{
-    const k=level+':'+i;
-    m.bar.visible=level>0&&!!locked[k];
-    m.hole.visible=level>0&&!!tried[k]&&!locked[k];
+  (trail[level]||[]).forEach(({i,color},n)=>{
+    const dx=(i-1)*2,z0=2.2,dz=-5.3,len=Math.hypot(dx,dz),a=Math.atan2(-dx,-dz),count=Math.floor(len/.42);
+    for(let k=0;k<=count;k++){
+      const t=k/count,side=k%2?.11:-.11;
+      step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,shades[color],.004+n*.0002);
+    }
   });
-  bar.style.display=level>0&&level<=N?'flex':'none';
-  document.getElementById('candle').textContent='ロウソク '+candles;
-  kb.textContent='鍵 '+keys;kb.disabled=!keys||!!tried['room'+level];kb.setAttribute('aria-pressed',keyMode);
-  mb.textContent='鏡 '+mirrors;mb.disabled=level>=N||(!mirrors&&!seen[level]);
 }
-function useKey(i){
-  keyMode=false;tried['room'+level]=true;tried[level+':'+i]=true;
-  if(maze[level-1][i]==='back'){locked[level+':'+i]=true;keys--}
-  items();
-}
-kb.onclick=()=>{if(!busy){keyMode=!keyMode;items()}};
-mb.onclick=()=>{
-  if(busy)return;
-  if(!seen[level]){seen[level]=true;mirrors--}
-  [...glass.children].forEach((c,i)=>c.className=i===backs[level]?'dark':'');
-  glass.style.display='flex';items();
-};
-glass.onclick=()=>glass.style.display='none';
 function show(){
   doors.forEach((d,i)=>{
     d.hinge.rotation.y=0;
-    d.leaf.material.color.set(0xf4f4f6);
     d.group.visible=level>0||i===1;
     d.type=level===0?'next':maze[level-1][i];
   });
   hang(level);
   footprints();
-  keyMode=false;glass.style.display='none';items();
+  const order=[0,1,2].sort(()=>Math.random()-.5);
+  doors.forEach((d,i)=>{d.color=order[i];d.leaf.material.color.setHex(RGB[d.color])});
   camera.position.set(0,1.6,2.6);
   yaw=0;pitch=0;camera.fov=baseFov();resize(false);
 }
@@ -226,8 +175,8 @@ cv.addEventListener('pointermove',e=>{
   const p=pts.get(e.pointerId);
   if(!p){
     const d=busy?null:pick(e);
-    if(hover&&hover!==d)hover.leaf.material.color.set(0xf4f4f6);
-    hover=d;if(d)d.leaf.material.color.set(0xffffff);
+    if(hover&&hover!==d)hover.leaf.material.color.setHex(RGB[hover.color]);
+    hover=d;if(d)d.leaf.material.color.setHex(RGB[d.color]).offsetHSL(0,0,.08);
     cv.style.cursor=d?'pointer':'grab';return;
   }
   const dx=e.clientX-p.x,dy=e.clientY-p.y;
@@ -262,27 +211,18 @@ addEventListener('keydown',e=>{
 const veil=document.getElementById('veil'),goal=document.getElementById('goal');
 let anim=null;
 function enter(d){
-  const i=doors.indexOf(d);
-  if(level>0&&locked[level+':'+i])return;
-  if(keyMode){useKey(i);return}
-  busy=true;glass.style.display='none';
-  (trail[level]||(trail[level]=[0,0,0]))[i]++;
+  busy=true;
+  (trail[level]||(trail[level]=[])).push({i:doors.indexOf(d),color:d.color});
   anim={d,t:performance.now(),from:camera.position.clone(),yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,done:false};
 }
 function arrive(d){
-  if(d.type==='back'){
-    level=0;
-    if(--candles===0){
-      trail.forEach((t,l)=>t.forEach((n,i)=>{if(n&&l)(past[l]||(past[l]=new Set())).add(i*2+(maze[l-1][i]==='back'?1:0))}));
-      trail=[];newMaze();
-    }
-  }
+  if(d.type==='back'){level=0;newMaze()}
   else level++;
   if(level>N)goal.style.display='grid';
   else{show();busy=false}
   veil.style.opacity=0;
 }
-document.getElementById('again').onclick=()=>{goal.style.display='none';trail=[];past=[];newMaze();level=0;show();busy=false};
+document.getElementById('again').onclick=()=>{goal.style.display='none';trail=[];newMaze();level=0;show();busy=false};
 
 renderer.setAnimationLoop(now=>{
   if(anim){
