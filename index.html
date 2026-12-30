@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>迷画廊</title>
-<meta name="claude:search" content="白い部屋を扉で進む3D迷路。扉をクリックして次の部屋へ移動し、ドラッグで視点回転、ホイールやピンチでズームする。三つの扉のうち一つは最初の扉に戻る。全30分岐。">
+<meta name="claude:search" content="白い部屋を扉で進む3D迷路。扉をクリックして次の部屋へ移動し、ドラッグで視点回転、ホイールやピンチでズームする。三つの扉のうち正解は一つで、外れると最初の扉に戻る。部屋ごとの法則を足跡から推理する。全15分岐。">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 html,body{margin:0;height:100%;overflow:hidden;background:#dcdddf}
@@ -19,7 +19,7 @@ canvas{display:block;touch-action:none}
 <div id="goal">ゴール<button id="again">最初から</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const N=30;
+const N=15;
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 document.body.prepend(renderer.domElement);
@@ -50,6 +50,19 @@ plane(7,3.6,0xeaebed,0,1.8,3.5,0,P);
 // 角の稜線
 const edges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(7,3.6,7)),new THREE.LineBasicMaterial({color:0xbfc1c5}));
 edges.position.y=1.8;scene.add(edges);
+
+// 床の部屋番号(足跡はこの上に重なる)
+const numCv=document.createElement('canvas');numCv.width=numCv.height=512;
+const numTex=new THREE.CanvasTexture(numCv);
+const numMesh=new THREE.Mesh(new THREE.PlaneGeometry(2.4,2.4),new THREE.MeshBasicMaterial({map:numTex,transparent:true,depthWrite:false}));
+numMesh.position.set(0,.002,-.9);numMesh.rotation.x=-P/2;scene.add(numMesh);
+function number(n){
+  numMesh.visible=n>0;
+  const c=numCv.getContext('2d');c.clearRect(0,0,512,512);
+  c.fillStyle='#777a81';c.font='bold 360px system-ui,sans-serif';
+  c.textAlign='center';c.textBaseline='middle';c.fillText(n,256,272);
+  numTex.needsUpdate=true;
+}
 
 const doors=[];
 function makeDoor(x){
@@ -105,17 +118,17 @@ function hang(n){
   }).catch(()=>{});
 }
 
-// level 0 = 最初の部屋(扉1つ)。level 1〜30 = 三扉の部屋
+// level 0 = 最初の部屋(扉1つ)。level 1〜N = 三扉の部屋
 let maze,level,busy=false;
 const RGB=[0xc8453c,0x3a6fc4,0x3f9460];
 function newMaze(){
-  maze=Array.from({length:N},()=>{const back=Math.random()*3|0;return [0,1,2].map(i=>i===back?'back':'next')});
+  // 部屋ごとの法則: 「色の部屋」か「場所の部屋」。クリアするまで変わらない
+  maze=Array.from({length:N},()=>({byColor:Math.random()<.5,answer:Math.random()*3|0}));
 }
-// 足跡: 選んだ扉の色で残る。クリアするまで消えない
+// 足跡: 選んだ扉の色で残る。新しいほど濃く、クリアするまで消えない
 let trail=[];
 const prints=new THREE.Group();scene.add(prints);
 const sole=new THREE.CircleGeometry(1,20);
-const shades=RGB.map(mat),plain=mat(0x8a8d93);
 function step(x,z,a,m,y){
   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=a;prints.add(g);
   [[0,-.05,.065,.1],[0,.11,.048,.055]].forEach(([px,pz,w,h])=>{
@@ -123,12 +136,17 @@ function step(x,z,a,m,y){
   });
 }
 function footprints(){
+  prints.children.forEach(g=>g.children[0].material.dispose());
   prints.clear();
-  (trail[level]||[]).forEach(({i,color},n)=>{
+  const list=trail[level]||[];
+  list.forEach(({i,color},n)=>{
+    const age=list.length-1-n;   // 0 = 直近
+    const m=new THREE.MeshBasicMaterial({color:level?RGB[color]:0x8a8d93,transparent:true,depthWrite:false,
+      opacity:age?Math.max(.18,.5*Math.pow(.75,age-1)):1});
     const dx=(i-1)*2,z0=2.2,dz=-5.3,len=Math.hypot(dx,dz),a=Math.atan2(-dx,-dz),count=Math.floor(len/.42);
     for(let k=0;k<=count;k++){
       const t=k/count,side=k%2?.11:-.11;
-      step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,level?shades[color]:plain,.004+n*.0002);
+      step(dx*t-dz/len*side,z0+dz*t+dx/len*side,a,m,.004+n*.0002);
     }
   });
 }
@@ -136,12 +154,16 @@ function show(){
   doors.forEach((d,i)=>{
     d.hinge.rotation.y=0;
     d.group.visible=level>0||i===1;
-    d.type=level===0?'next':maze[level-1][i];
   });
   hang(level);
+  number(level);
   footprints();
   const order=[0,1,2].sort(()=>Math.random()-.5);
-  doors.forEach((d,i)=>{d.color=order[i];d.leaf.material.color.setHex(level?RGB[d.color]:0xf4f4f6)});
+  doors.forEach((d,i)=>{
+    d.color=order[i];d.leaf.material.color.setHex(level?RGB[d.color]:0xf4f4f6);
+    const rule=maze[level-1];
+    d.type=!level||(rule.byColor?d.color:i)===rule.answer?'next':'back';
+  });
   camera.position.set(0,1.6,2.6);
   yaw=0;pitch=0;camera.fov=baseFov();resize(false);
 }
@@ -216,7 +238,7 @@ function enter(d){
   anim={d,t:performance.now(),from:camera.position.clone(),yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,done:false};
 }
 function arrive(d){
-  if(d.type==='back'){level=0;newMaze()}
+  if(d.type==='back')level=0;
   else level++;
   if(level>N)goal.style.display='grid';
   else{show();busy=false}
