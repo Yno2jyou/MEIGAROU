@@ -27,8 +27,19 @@ h1{margin:0;font-weight:700;letter-spacing:.2em;text-indent:.2em;font-size:clamp
 @keyframes pop{from{transform:scale(2.6) rotate(-6deg);opacity:0}}
 .confetti{position:fixed;top:-20px;width:8px;height:14px;pointer-events:none;animation:fall linear forwards}
 @keyframes fall{to{transform:translateY(110vh) rotate(900deg)}}
-#record{width:100%;max-width:560px}
-.stats{display:flex;justify-content:center;gap:32px;margin:20px 0;text-align:center}
+#record{width:100%;max-width:860px}
+#map{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;background:#2e2c29;padding:8px}
+#map svg{scroll-margin:64px 0 12px;display:block;width:100%;max-width:400px;justify-self:center;height:auto}
+.pager{position:sticky;top:-24px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;padding:8px 0;background:#f6f5f2;z-index:1}
+.pager span{min-width:9em;text-align:center;font-size:15px}
+.screen .pager button{font-size:14px;padding:6px 12px}
+.screen .pager button:disabled{opacity:.35;cursor:default}
+.screen .pager button[aria-pressed=true]{background:#2e2c29;color:#fff}
+.screen .try-key{display:inline-flex;align-items:center;gap:6px;font-size:14px;padding:3px 8px}
+.try-key i{width:18px;height:5px}
+.screen .try-key[aria-pressed=true]{border-color:#2e2c29;box-shadow:0 0 0 2px #2e2c29}
+.note{font-size:13px;margin:6px 0}
+.stats{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 32px;margin:20px 0;text-align:center}
 .stats b{display:block;font-size:32px;font-variant-numeric:tabular-nums}
 h2{font-size:18px;border-bottom:1px solid #c9c4ba;padding-bottom:4px;margin:24px 0 10px}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0;font-size:14px}
@@ -194,6 +205,76 @@ function hang(n){
   });
 }
 
+// ---- 効果音(Web Audioでその場で合成。音声ファイル不要) ----
+let actx,master,bus,noiseBuf;
+function audio(){
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return null;
+  if(!actx){
+    actx=new AC();
+    master=actx.createGain();master.gain.value=.6;master.connect(actx.destination);
+    noiseBuf=actx.createBuffer(1,actx.sampleRate,actx.sampleRate);
+    const a=noiseBuf.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;
+  }
+  if(!pausedAt&&actx.state!=='running')actx.resume();
+  if(!bus){bus=actx.createGain();bus.connect(master)}
+  return actx;
+}
+// 鳴っている音・予約した音をまとめて止める
+function hush(){
+  if(bus){bus.disconnect();bus=null}
+  if(actx)actx.resume();
+}
+function env(at,dur,vol,attack){
+  const g=actx.createGain();
+  g.gain.setValueAtTime(0,at);
+  g.gain.linearRampToValueAtTime(vol,at+attack);
+  g.gain.exponentialRampToValueAtTime(.001,at+dur);
+  g.connect(bus);return g;
+}
+function tone(type,f,delay,dur,vol,to,attack=.008){
+  if(!audio())return;
+  const at=actx.currentTime+delay,o=actx.createOscillator();
+  o.type=type;o.frequency.setValueAtTime(f,at);
+  if(to)o.frequency.exponentialRampToValueAtTime(to,at+dur);
+  o.connect(env(at,dur,vol,attack));o.start(at);o.stop(at+dur+.05);
+}
+function noise(kind,f,delay,dur,vol,to,q=1,attack=.005){
+  if(!audio())return;
+  const at=actx.currentTime+delay,s=actx.createBufferSource(),fl=actx.createBiquadFilter();
+  s.buffer=noiseBuf;fl.type=kind;fl.Q.value=q;fl.frequency.setValueAtTime(f,at);
+  if(to)fl.frequency.exponentialRampToValueAtTime(to,at+dur);
+  s.connect(fl);fl.connect(env(at,dur,vol,attack));s.start(at,0,dur+.05);
+}
+const bell=(f,delay,dur,vol)=>{tone('sine',f,delay,dur,vol);tone('sine',f*2.76,delay,dur*.4,vol*.25)};
+const sfx={
+  // 扉: 重い石がゴゴゴと動いて「ドン」と止まる。d は長さの倍率
+  door(d){
+    noise('lowpass',180,0,d,.9,90,1,.2*d);
+    noise('bandpass',900,.05*d,.8*d,.15,500,1,.2*d);
+    tone('sine',55,.8*d,.25*d,.4,35);
+  },
+  // 足音
+  walk(d){[.2,.4,.6,.8].forEach((t,i)=>{
+    noise('lowpass',i%2?520:440,t*d,.09,.55);
+    tone('sine',i%2?110:95,t*d,.08,.22,55);
+  })},
+  // 正解: 明るい上昇の鐘
+  ok(){[659.25,830.61,987.77,1318.5].forEach((f,i)=>bell(f,i*.08,.7,.18))},
+  // 不正解: 下がる2音
+  ng(){[392,262].forEach((f,i)=>tone('triangle',f,i*.22,.4,.3))},
+  // クリア: ハープの渦
+  goal(){
+    [262,330,392,523,659,784,1047,1319,1568,2093].forEach((f,i)=>tone('triangle',f,i*.07,.9,.09));
+    [523,659,784,1047].forEach(f=>bell(f,.7,1.5,.05));
+  },
+  // クリック: シャッター
+  click(){
+    noise('highpass',2000,0,.03,.4);
+    noise('bandpass',1200,.06,.04,.4);
+  }
+};
+
 // level 0 = 最初の部屋(扉1つ)。level 1〜N = 三扉の部屋
 let maze,level,busy=true;
 let pausedAt=0,held=null,lastFrame=0;
@@ -324,6 +405,8 @@ const veil=document.getElementById('veil'),goal=document.getElementById('goal');
 const $=id=>document.getElementById(id);
 let anim=null,pending=0;
 function walk(d){
+  const len=replay?1/speed:1;
+  sfx.door(len);sfx.walk(len);
   anim={d,t:performance.now(),from:camera.position.clone(),yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch};
 }
 function mark(d){
@@ -337,6 +420,11 @@ function enter(d){
 function arrive(d){
   if(pausedAt){held=d;return}   // 確認中は先へ進めない
   veil.style.opacity=0;
+  // 入口の扉は正誤なし。最後の正解はファンファーレ(finish)に任せる
+  if(level){
+    if(d.type==='back')sfx.ng();
+    else if(replay||level<N)sfx.ok();
+  }
   if(replay){replay.k++;playStep();return}
   if(d.type==='back'){lastMiss=level;level=0}
   else level++;
@@ -376,6 +464,125 @@ function add(parent,tag,text,cls){
   parent.append(e);return e;
 }
 const time=ms=>{const t=Math.floor(ms/100);return Math.floor(t/600)+':'+((t%600)/10).toFixed(1).padStart(4,'0')};
+// 挑戦ごとの線の色(黄色は正解の順路専用なので避ける)
+const tryColor=n=>{const h=(n*137.5)%300;return `hsl(${h<35?h:h+60},85%,66%)`};
+// 3D風の見取り図。1の部屋から順に並べる。select(-1)=すべて
+function drawMap(parent,tries,onSelect){
+  const NS='http://www.w3.org/2000/svg',GOLD='#ffd000';
+  const el=(p,tag,at,text)=>{
+    const e=document.createElementNS(NS,tag);
+    for(const k in at)e.setAttribute(k,at[k]);
+    if(text!=null)e.textContent=text;
+    p.append(e);return e;
+  };
+  const pager=add(parent,'div',null,'pager');
+  const button=(text,label)=>{const b=add(pager,'button',text);b.type='button';b.setAttribute('aria-label',label);return b};
+  const play=button('▶ 足跡リプレイ','足跡を順に再生'),fast=button('2倍速','再生の速さ');
+  const all=button('すべて','すべての挑戦'),prev=button('◀','前の挑戦'),now=add(pager,'span'),next=button('▶','次の挑戦');
+  const map=add(parent,'div');map.id='map';
+  const H=196,last=tries.length-1,CX=[94,160,226];
+  // 扉の並び: 色の部屋は色で、場所の部屋は位置で固定する(扉の色は毎回入れ替わるため)
+  const slot=v=>maze[v.level-1].byColor?v.color:v.i;
+  const text=(g,x,y,t,size,fill,anchor='middle')=>el(g,'text',{x,y,'text-anchor':anchor,'font-size':size,'font-weight':'bold',fill},t);
+  const line=(g,d,color,w=5)=>{
+    [['#2e2c29',w+3],[color,w]].forEach(([c,sw])=>el(g,'path',{d,fill:'none',stroke:c,'stroke-width':sw,'stroke-linecap':'round','stroke-linejoin':'round'}));
+  };
+  const path=i=>`M160 190L160 158L${CX[i]} 112L${CX[i]} 100`;
+  function room(svg,n,y,sel,bare){
+    const rule=maze[n-1],g=el(svg,'g',{transform:`translate(0 ${y})`});
+    let missed=tries.map((t,k)=>({k,v:t.find(v=>v.level===n&&!v.ok)})).filter(m=>m.v&&(sel<0||m.k===sel));
+    // リプレイ中は、これより前の挑戦の×だけを残して線は描かない
+    if(bare)missed=tries.map((t,k)=>({k,v:t.find(v=>v.level===n&&!v.ok)})).filter(m=>m.v&&m.k<sel);
+    const one=!bare&&sel>=0&&sel<last?tries[sel]:null;
+    const reached=!one||one.some(v=>v.level===n);
+    if(!reached)g.setAttribute('opacity',.3);
+    el(g,'polygon',{points:'60,26 20,58 20,182 60,100',fill:'#cfccc4'});
+    el(g,'polygon',{points:'260,26 300,58 300,182 260,100',fill:'#c4c1b9'});
+    el(g,'polygon',{points:'60,100 260,100 300,182 20,182',fill:'#dedcd6'});
+    el(g,'rect',{x:60,y:26,width:200,height:74,fill:'#f6f5f2'});
+    text(g,60,18,n+'の部屋',17,'#fff','start');
+    text(g,260,18,rule.byColor?'色の法則':'場所の法則',13,'#cfccc4','end');
+    for(let i=0;i<3;i++){
+      const right=i===rule.answer;
+      if(right)el(g,'rect',{x:CX[i]-27,y:33,width:54,height:67,fill:GOLD,style:'filter:drop-shadow(0 0 6px #ffd000)'});
+      el(g,'rect',{x:CX[i]-22,y:38,width:44,height:62,fill:rule.byColor?HEX[i]:'#8d8a83'});
+      text(g,CX[i],62,rule.byColor?NAME[i]:POS[i],rule.byColor||i!==1?20:16,'#fff');
+    }
+    if(bare){}
+    else if(!one)line(g,path(rule.answer),GOLD,8);
+    else if(reached&&!missed.length)line(g,path(rule.answer),tryColor(sel),7);
+    // 外した扉ごとにまとめて×と回数を出す
+    [0,1,2].forEach(i=>{
+      const ks=missed.filter(m=>slot(m.v)===i).map(m=>m.k);
+      if(!ks.length)return;
+      const color=tryColor(ks[0]);
+      if(!bare)line(g,path(i),color,one?7:4);
+      line(g,`M${CX[i]-11} 74l22 22m0-22l-22 22`,color,5);
+      const label=(ks.length>3?ks.slice(0,2).map(k=>k+1).join('・')+'…':ks.map(k=>k+1).join('・'))+'回目';
+      const w=label.length*11+8,x=CX[i]+(i-1)*14;
+      el(g,'rect',{x:x-w/2,y:118,width:w,height:19,rx:9,fill:color,stroke:'#2e2c29','stroke-width':1.5});
+      text(g,x,132,label,12,'#1c1b19');
+    });
+  }
+  let sel=-1;
+  function draw(n,bare){
+    map.textContent='';
+    // 1の部屋から順に、左→右、上→下へ並べる
+    for(let k=1;k<=N;k++){
+      const svg=el(map,'svg',{viewBox:'0 0 320 196',role:'img','aria-label':k+'の部屋の順路'});
+      room(svg,k,0,n,bare);
+    }
+  }
+  function label(){
+    all.setAttribute('aria-pressed',sel<0);
+    now.textContent=sel<0?'全'+tries.length+'回':(sel+1)+'回目'+(sel===last?'（正解）':'');
+    prev.disabled=sel===0;next.disabled=sel===last;
+    onSelect(sel);
+  }
+  // ---- 足跡のリプレイ: 1部屋ずつ線が伸びる ----
+  let run=0,playing=false,rate=1;
+  const wait=ms=>new Promise(r=>setTimeout(r,ms/rate));
+  function stop(){run++;playing=false;play.textContent='▶ 足跡リプレイ'}
+  function select(n){stop();sel=n;draw(n);label()}
+  async function start(){
+    const id=++run,only=sel;
+    // 画面を離れたら打ち切る
+    const alive=()=>id===run&&map.isConnected&&!goal.hidden;
+    playing=true;play.textContent='■ 停止';
+    for(let k=only<0?0:only;k<=(only<0?last:only);k++){
+      sel=k;draw(k,true);label();
+      for(const v of tries[k].filter(v=>v.level)){
+        const svg=map.children[v.level-1],i=slot(v),color=k===last?GOLD:tryColor(k);
+        svg.scrollIntoView({block:'nearest',behavior:'smooth'});
+        const g=el(svg,'g',{});
+        line(g,path(i),color,8);
+        g.querySelectorAll('path').forEach(e=>{
+          e.setAttribute('pathLength',1);e.style.strokeDasharray='1 2';
+          e.animate([{strokeDashoffset:1},{strokeDashoffset:0}],{duration:450/rate,fill:'both'});
+        });
+        await wait(500);
+        if(!alive())return;
+        if(!v.ok){
+          line(g,`M${CX[i]-11} 74l22 22m0-22l-22 22`,color,6);
+          sfx.ng();await wait(700);
+        }else sfx.click();
+        if(!alive())return;
+      }
+      await wait(500);
+      if(!alive())return;
+    }
+    stop();
+    if(only<0){sfx.goal();select(-1)}else select(only);
+  }
+  play.onclick=()=>playing?select(sel):start();
+  fast.onclick=()=>{rate=rate===1?2:1;fast.textContent=rate===1?'2倍速':'等速'};
+  all.onclick=()=>select(-1);
+  prev.onclick=()=>select(sel<0?last:sel-1);
+  next.onclick=()=>select(sel+1);
+  onSelect=(f=>n=>{queueMicrotask(()=>f(n))})(onSelect);
+  select(-1);
+  return select;
+}
 function finish(){
   clearTime=performance.now()-startedAt;
   $('hud').hidden=true;
@@ -386,25 +593,28 @@ function finish(){
   const miss=log.filter(x=>!x.ok).length;
   const rec=$('record');rec.textContent='';
   const stats=add(rec,'div',null,'stats');
-  [['クリア時間',time(clearTime)],['やり直し',miss+'回'],['選んだ扉',log.filter(x=>x.level).length+'枚']].forEach(([k,v])=>{
+  [['難易度',{5:'初級',10:'中級',15:'上級'}[N]],['クリア時間',time(clearTime)],['やり直し',miss+'回'],['選んだ扉',log.filter(x=>x.level).length+'枚']].forEach(([k,v])=>{
     const d=add(stats,'div',k);add(d,'b',v);
   });
   add(rec,'h2','正解の順路');
-  const last=tries[tries.length-1];
-  last.filter(x=>x.level).forEach(x=>{
-    const row=add(rec,'div',null,'row'),rule=maze[x.level-1];
-    add(row,'span',x.level+'の部屋');
-    row.append(chip(x,POS[x.i]+'・'+NAME[x.color]));
-    add(row,'span',rule.byColor?'色の法則：'+NAME[rule.answer]:'場所の法則：'+POS[rule.answer]);
-  });
+  const select=drawMap(rec,tries,n=>keys.forEach((k,i)=>k.setAttribute('aria-pressed',i===n)));
   add(rec,'h2','正誤記録');
+  add(rec,'p','「○回目」を押すと、その挑戦の足跡だけを表示します。','note');
+  const keys=[];
   tries.forEach((t,n)=>{
     const row=add(rec,'div',null,'row');
-    add(row,'span',(n+1)+'回目');
+    const key=add(row,'button',null,'try-key');key.type='button';key.setAttribute('aria-pressed','false');
+    const bar=add(key,'i');bar.style.background=n===tries.length-1?'#f2c500':tryColor(n);
+    key.append((n+1)+'回目');keys.push(key);
+    key.onclick=()=>{
+      select(key.getAttribute('aria-pressed')==='true'?-1:n);
+      $('map').scrollIntoView({block:'start',behavior:'smooth'});
+    };
     t.filter(x=>x.level).forEach(x=>row.append(chip(x,x.level+' '+POS[x.i])));
   });
   goal.hidden=false;goal.scrollTop=0;
   confetti();
+  sfx.goal();
 }
 function confetti(){
   for(let i=0;i<120;i++){
@@ -415,15 +625,16 @@ function confetti(){
 }
 
 // ---- 中断(確認中は時計が止まる) ----
-$('exit').onclick=()=>{pausedAt=performance.now();$('pause').hidden=false;$('resume').focus()};
+$('exit').onclick=()=>{pausedAt=performance.now();if(actx)actx.suspend();$('pause').hidden=false;$('resume').focus()};
 $('resume').onclick=()=>{
   startedAt+=performance.now()-pausedAt;pausedAt=0;
   $('pause').hidden=true;document.activeElement.blur();
+  if(actx)actx.resume();
   if(held){const d=held;held=null;arrive(d)}
 };
 $('leave').onclick=()=>{
   clearTimeout(pending);anim=null;held=null;pausedAt=0;busy=true;
-  veil.style.opacity=0;notify([]);
+  veil.style.opacity=0;notify([]);hush();
   $('pause').hidden=true;$('hud').hidden=true;$('top').hidden=false;startSlides();
 };
 
@@ -451,7 +662,7 @@ $('replay').onclick=()=>{
   trail=[];replay={k:0};goal.hidden=true;$('bar').hidden=false;playStep();
 };
 $('speed').onclick=()=>{speed=speed===1?2:1;$('speed').textContent=speed===1?'2倍速':'等速'};
-$('quit').onclick=stopReplay;
+$('quit').onclick=()=>{hush();stopReplay()};
 $('start').onclick=start;
 $('home').onclick=()=>{goal.hidden=true;$('top').hidden=false;startSlides()};
 document.querySelectorAll('#levels button').forEach(b=>b.onclick=()=>{
@@ -459,6 +670,11 @@ document.querySelectorAll('#levels button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#levels button').forEach(o=>o.setAttribute('aria-pressed',o===b));
 });
 
+// ---- ボタン音 ----
+addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(b&&!pausedAt)sfx.click()
+});
 // ---- トップの名画(3秒ごと) ----
 const imgs=document.querySelectorAll('#show img');
 let slideTimer,front=0,lastSlide='';
